@@ -67,6 +67,7 @@ private final class Subscriptions {
     func cancelAll() {
         handles.forEach { $0() }
         handles.removeAll()
+        UnhandledErrors.configure(keep: .last(1), print: true)
         UnhandledErrors.clear()
     }
 }
@@ -312,5 +313,97 @@ final class UnhandledErrorsTests: XCTestCase {
 
     func testTheRecordIsSendable() {
         requireSendable(UnhandledError.self)
+    }
+
+    private func reportSteps(_ steps: String...) {
+        for step in steps {
+            UnhandledErrors.report(DslError(code: "aborted", payload: step), place: "A", step: step)
+        }
+    }
+
+    private func keptSteps() -> [String] {
+        return UnhandledErrors.records().map { $0.step }
+    }
+
+    func testKeepsOneRecordAndPrintsByDefault() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        let lines = capturedStderr { reportSteps("one", "two") }
+
+        XCTAssertEqual(keptSteps(), ["two"])
+        XCTAssertEqual(lines.count, 2)
+    }
+
+    func testKeepsTheLastNRecordsOldestFirstUnderALimit() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        UnhandledErrors.configure(keep: .last(2))
+
+        _ = capturedStderr { reportSteps("one", "two", "three") }
+
+        XCTAssertEqual(keptSteps(), ["two", "three"])
+        XCTAssertEqual(UnhandledErrors.last()?.step, "three")
+    }
+
+    func testKeepsEveryRecordUnderAllAndClearDropsThemAll() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        UnhandledErrors.configure(keep: .all)
+
+        _ = capturedStderr { reportSteps("s0", "s1", "s2", "s3", "s4") }
+
+        XCTAssertEqual(UnhandledErrors.records().count, 5)
+        UnhandledErrors.clear()
+        XCTAssertTrue(UnhandledErrors.records().isEmpty)
+        XCTAssertNil(UnhandledErrors.last())
+    }
+
+    func testTrimsTheOldestRecordsAtOnceWhenTheLimitIsLowered() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        UnhandledErrors.configure(keep: .all)
+        _ = capturedStderr { reportSteps("one", "two", "three") }
+
+        UnhandledErrors.configure(keep: .last(1))
+
+        XCTAssertEqual(keptSteps(), ["three"])
+    }
+
+    func testWithPrintOffWritesNothingButStillRecordsAndNotifies() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        UnhandledErrors.configure(print: false)
+        let seen = Recorder<String>()
+        subscriptions.add { record in seen.append(record.step) }
+
+        let lines = capturedStderr { reportSteps("one") }
+
+        XCTAssertEqual(lines, [])
+        XCTAssertEqual(UnhandledErrors.last()?.step, "one")
+        XCTAssertEqual(seen.values, ["one"])
+    }
+
+    func testWithPrintOffStillPrintsAFailingListener() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        UnhandledErrors.configure(print: false)
+        subscriptions.add { _ in throw ListenerFailure() }
+
+        let lines = capturedStderr { reportSteps("one") }
+
+        XCTAssertEqual(lines, ["[primegraph] unhandled error listener failed: listener broke"])
+    }
+
+    func testChangesOneSettingWithoutTouchingTheOther() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        UnhandledErrors.configure(keep: .last(3))
+        UnhandledErrors.configure(print: false)
+        UnhandledErrors.configure(keep: .last(2))
+
+        let lines = capturedStderr { reportSteps("one", "two", "three") }
+
+        XCTAssertEqual(lines, [])
+        XCTAssertEqual(keptSteps(), ["two", "three"])
     }
 }

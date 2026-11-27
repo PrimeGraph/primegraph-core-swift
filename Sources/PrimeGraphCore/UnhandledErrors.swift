@@ -5,8 +5,9 @@
 //
 // It lives in the core because the core is the one module a build links once:
 // a channel declared per package would split a graph's unhandled errors across
-// as many channels as it has packages. It only keeps the last record, prints it
-// and notifies the listeners; what happens next is the graph's business.
+// as many channels as it has packages. It only keeps records, prints them and
+// notifies the listeners (by default it keeps one and prints); what happens next
+// is the graph's business.
 // Nothing is installed when the module loads — the channel receives only what
 // PrimeGraph code reports to it.
 //
@@ -29,20 +30,43 @@ public struct UnhandledError: Sendable {
 /// A listener may throw: the failure is printed and the other listeners still run.
 public typealias UnhandledErrorListener = @Sendable (UnhandledError) throws -> Void
 
+/// How many records the channel keeps: every one, or the last `count`, which
+/// must be positive.
+public enum UnhandledErrorKeep: Sendable, Equatable {
+    case all
+    case last(Int)
+}
+
 public enum UnhandledErrors {
     private static let state = UnhandledErrorState()
     private static let prefix = "[primegraph]"
 
     public static func report(_ error: Error, place: String, step: String) {
         let record = UnhandledError(error: arrivedView(error), place: place, step: step, time: Date())
-        let snapshot = state.record(record)
-        let payload = payloadJson(record.error.payload)
-        printLine("\(prefix) unhandled \(record.error.code) at \(place) (\(step)): \(payload)")
+        let (snapshot, printing) = state.record(record)
+        if printing {
+            let payload = payloadJson(record.error.payload)
+            printLine("\(prefix) unhandled \(record.error.code) at \(place) (\(step)): \(payload)")
+        }
         notify(snapshot, record)
     }
 
     public static func last() -> UnhandledError? {
         return state.last()
+    }
+
+    /// The kept records, oldest first.
+    public static func records() -> [UnhandledError] {
+        return state.records()
+    }
+
+    /// Changes the settings passed; a setting left nil stays as it is. A limit
+    /// that is not positive is a programming error and stops the process.
+    public static func configure(keep: UnhandledErrorKeep? = nil, print: Bool? = nil) {
+        if case let .some(.last(count)) = keep {
+            precondition(count > 0, "keep must be a positive whole number, got \(count)")
+        }
+        state.configure(keep: keep, print: print)
     }
 
     /// Returns the handle that removes this one subscription; calling it again does nothing.
@@ -97,23 +121,52 @@ public enum UnhandledErrors {
 
 private final class UnhandledErrorState: @unchecked Sendable {
     private let lock = NSLock()
-    private var lastRecord: UnhandledError?
+    // Oldest first.
+    private var kept: [UnhandledError] = []
+    private var keep: UnhandledErrorKeep = .last(1)
+    private var printing = true
     private var nextToken: UInt64 = 0
     // Keyed by a fresh token per subscription, so the same listener subscribed
     // twice is two subscriptions and each handle removes only its own.
     private var listeners: [(token: UInt64, listener: UnhandledErrorListener)] = []
 
-    func record(_ record: UnhandledError) -> [UnhandledErrorListener] {
+    func record(_ record: UnhandledError) -> ([UnhandledErrorListener], Bool) {
         lock.lock()
         defer { lock.unlock() }
-        lastRecord = record
-        return listeners.map { $0.listener }
+        kept.append(record)
+        trim()
+        return (listeners.map { $0.listener }, printing)
     }
 
     func last() -> UnhandledError? {
         lock.lock()
         defer { lock.unlock() }
-        return lastRecord
+        return kept.last
+    }
+
+    func records() -> [UnhandledError] {
+        lock.lock()
+        defer { lock.unlock() }
+        return kept
+    }
+
+    func configure(keep: UnhandledErrorKeep?, print: Bool?) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let keep {
+            self.keep = keep
+            trim()
+        }
+        if let print {
+            printing = print
+        }
+    }
+
+    // Called with the lock held.
+    private func trim() {
+        if case let .last(count) = keep, kept.count > count {
+            kept.removeFirst(kept.count - count)
+        }
     }
 
     func add(_ listener: @escaping UnhandledErrorListener) -> UInt64 {
@@ -134,6 +187,6 @@ private final class UnhandledErrorState: @unchecked Sendable {
     func clear() {
         lock.lock()
         defer { lock.unlock() }
-        lastRecord = nil
+        kept.removeAll()
     }
 }
