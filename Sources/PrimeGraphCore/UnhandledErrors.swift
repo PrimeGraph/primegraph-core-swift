@@ -24,12 +24,6 @@ public struct UnhandledError: Sendable {
     public let place: String
     public let step: String
     public let time: Date
-    public init(error: DslErrorView<AnyCodable>, place: String, step: String, time: Date) {
-        self.error = error
-        self.place = place
-        self.step = step
-        self.time = time
-    }
 }
 
 /// A listener may throw: the failure is printed and the other listeners still run.
