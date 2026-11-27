@@ -37,6 +37,14 @@ public enum UnhandledErrorKeep: Sendable, Equatable {
     case last(Int)
 }
 
+/// Thrown by `UnhandledErrors.configure` for a `.last(count)` that is not positive.
+public struct UnhandledErrorKeepError: Error, Equatable, CustomStringConvertible {
+    public let count: Int
+    public var description: String {
+        return "keep must be a positive whole number, got \(count)"
+    }
+}
+
 public enum UnhandledErrors {
     private static let state = UnhandledErrorState()
     private static let prefix = "[primegraph]"
@@ -61,10 +69,10 @@ public enum UnhandledErrors {
     }
 
     /// Changes the settings passed; a setting left nil stays as it is. A limit
-    /// that is not positive is a programming error and stops the process.
-    public static func configure(keep: UnhandledErrorKeep? = nil, print: Bool? = nil) {
-        if case let .some(.last(count)) = keep {
-            precondition(count > 0, "keep must be a positive whole number, got \(count)")
+    /// that is not positive throws and applies nothing.
+    public static func configure(keep: UnhandledErrorKeep? = nil, print: Bool? = nil) throws {
+        if case let .some(.last(count)) = keep, count <= 0 {
+            throw UnhandledErrorKeepError(count: count)
         }
         state.configure(keep: keep, print: print)
     }

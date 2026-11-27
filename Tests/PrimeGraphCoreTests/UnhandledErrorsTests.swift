@@ -67,7 +67,7 @@ private final class Subscriptions {
     func cancelAll() {
         handles.forEach { $0() }
         handles.removeAll()
-        UnhandledErrors.configure(keep: .last(1), print: true)
+        try? UnhandledErrors.configure(keep: .last(1), print: true)
         UnhandledErrors.clear()
     }
 }
@@ -334,10 +334,10 @@ final class UnhandledErrorsTests: XCTestCase {
         XCTAssertEqual(lines.count, 2)
     }
 
-    func testKeepsTheLastNRecordsOldestFirstUnderALimit() {
+    func testKeepsTheLastNRecordsOldestFirstUnderALimit() throws {
         let subscriptions = Subscriptions()
         defer { subscriptions.cancelAll() }
-        UnhandledErrors.configure(keep: .last(2))
+        try UnhandledErrors.configure(keep: .last(2))
 
         _ = capturedStderr { reportSteps("one", "two", "three") }
 
@@ -345,10 +345,10 @@ final class UnhandledErrorsTests: XCTestCase {
         XCTAssertEqual(UnhandledErrors.last()?.step, "three")
     }
 
-    func testKeepsEveryRecordUnderAllAndClearDropsThemAll() {
+    func testKeepsEveryRecordUnderAllAndClearDropsThemAll() throws {
         let subscriptions = Subscriptions()
         defer { subscriptions.cancelAll() }
-        UnhandledErrors.configure(keep: .all)
+        try UnhandledErrors.configure(keep: .all)
 
         _ = capturedStderr { reportSteps("s0", "s1", "s2", "s3", "s4") }
 
@@ -358,21 +358,21 @@ final class UnhandledErrorsTests: XCTestCase {
         XCTAssertNil(UnhandledErrors.last())
     }
 
-    func testTrimsTheOldestRecordsAtOnceWhenTheLimitIsLowered() {
+    func testTrimsTheOldestRecordsAtOnceWhenTheLimitIsLowered() throws {
         let subscriptions = Subscriptions()
         defer { subscriptions.cancelAll() }
-        UnhandledErrors.configure(keep: .all)
+        try UnhandledErrors.configure(keep: .all)
         _ = capturedStderr { reportSteps("one", "two", "three") }
 
-        UnhandledErrors.configure(keep: .last(1))
+        try UnhandledErrors.configure(keep: .last(1))
 
         XCTAssertEqual(keptSteps(), ["three"])
     }
 
-    func testWithPrintOffWritesNothingButStillRecordsAndNotifies() {
+    func testWithPrintOffWritesNothingButStillRecordsAndNotifies() throws {
         let subscriptions = Subscriptions()
         defer { subscriptions.cancelAll() }
-        UnhandledErrors.configure(print: false)
+        try UnhandledErrors.configure(print: false)
         let seen = Recorder<String>()
         subscriptions.add { record in seen.append(record.step) }
 
@@ -383,10 +383,10 @@ final class UnhandledErrorsTests: XCTestCase {
         XCTAssertEqual(seen.values, ["one"])
     }
 
-    func testWithPrintOffStillPrintsAFailingListener() {
+    func testWithPrintOffStillPrintsAFailingListener() throws {
         let subscriptions = Subscriptions()
         defer { subscriptions.cancelAll() }
-        UnhandledErrors.configure(print: false)
+        try UnhandledErrors.configure(print: false)
         subscriptions.add { _ in throw ListenerFailure() }
 
         let lines = capturedStderr { reportSteps("one") }
@@ -394,16 +394,31 @@ final class UnhandledErrorsTests: XCTestCase {
         XCTAssertEqual(lines, ["[primegraph] unhandled error listener failed: listener broke"])
     }
 
-    func testChangesOneSettingWithoutTouchingTheOther() {
+    func testChangesOneSettingWithoutTouchingTheOther() throws {
         let subscriptions = Subscriptions()
         defer { subscriptions.cancelAll() }
-        UnhandledErrors.configure(keep: .last(3))
-        UnhandledErrors.configure(print: false)
-        UnhandledErrors.configure(keep: .last(2))
+        try UnhandledErrors.configure(keep: .last(3))
+        try UnhandledErrors.configure(print: false)
+        try UnhandledErrors.configure(keep: .last(2))
 
         let lines = capturedStderr { reportSteps("one", "two", "three") }
 
         XCTAssertEqual(lines, [])
         XCTAssertEqual(keptSteps(), ["two", "three"])
+    }
+
+    func testRejectsALimitThatIsNotPositiveAndAppliesNothing() {
+        let subscriptions = Subscriptions()
+        defer { subscriptions.cancelAll() }
+        for count in [0, -1] {
+            XCTAssertThrowsError(try UnhandledErrors.configure(keep: .last(count), print: false)) { error in
+                XCTAssertEqual(error as? UnhandledErrorKeepError, UnhandledErrorKeepError(count: count))
+            }
+        }
+
+        let lines = capturedStderr { reportSteps("one", "two") }
+
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(keptSteps(), ["two"])
     }
 }
