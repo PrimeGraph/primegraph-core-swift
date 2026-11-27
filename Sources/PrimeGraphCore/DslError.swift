@@ -64,6 +64,8 @@ public struct DslErrorView<Payload>: DslJsonObjectConvertible {
     }
 }
 
+extension DslErrorView: Sendable where Payload: Sendable {}
+
 /// Default text of each error code. An error that reaches a catch from outside
 /// the DSL has no message of its own — a foreign SDK's wording never reaches a
 /// client — so the object it contributes is filled from here.

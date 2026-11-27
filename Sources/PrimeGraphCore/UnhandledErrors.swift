@@ -14,8 +14,6 @@
 
 import Foundation
 
-extension DslErrorView: Sendable where Payload: Sendable {}
-
 /// What the channel keeps of an error nobody received: the `{ code, payload }`
 /// view with the payload as JSON (the one form every report can carry, whatever
 /// type the raise wrote), the graph element it escaped from, the step that was
