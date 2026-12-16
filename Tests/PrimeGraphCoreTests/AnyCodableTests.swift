@@ -179,15 +179,15 @@ final class AnyCodableTests: XCTestCase {
         )
     }
 
-    func testAnyInitializerOnABareInstantCarriesTheReferenceInterval() {
-        // A bare `Date` reaches the encoder through the `Encodable` existential
-        // box, which calls `Date.encode(to:)` directly — and the date strategy
-        // hangs off `SingleValueEncodingContainer.encode(_: Date)`, which that
-        // path never enters. So a bare instant lands as its interval since the
-        // reference date, while an instant held by a model field renders as text.
-        // This is what every generated package's own copy already does.
-        let boxed = AnyCodable(Date(timeIntervalSince1970: 0) as Any?)
-        XCTAssertEqual(boxed.value, .int(-978_307_200))
+    func testAnyInitializerRendersABareInstantOnTheCanonicalFormat() {
+        let epoch = Date(timeIntervalSince1970: 0)
+        let text = AnyCodable(.string("1970-01-01T00:00:00.000Z"))
+        XCTAssertEqual(AnyCodable(epoch as Any?), text)
+        XCTAssertEqual(AnyCodable(["at": epoch] as [String: Any] as Any?).value, .object(["at": text]))
+    }
+
+    func testAnyInitializerRendersBytesAsBase64() {
+        XCTAssertEqual(AnyCodable(Data("hi".utf8) as Any?).value, .string("aGk="))
     }
 
     func testAnyInitializerEncodesAModelStruct() {

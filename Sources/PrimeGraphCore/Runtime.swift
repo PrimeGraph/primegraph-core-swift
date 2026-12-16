@@ -67,11 +67,13 @@ public enum Runtime {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { inner in
             let text = try inner.singleValueContainer().decode(String.self)
-            guard let date = parseInstant(text) else {
+            // A model field reads a calendar day itself; a day that stands alone,
+            // in a list or as a map value has no field and arrives here.
+            guard let date = parseInstant(text.count == 10 ? text + "T00:00:00Z" : text) else {
                 throw DecodingError.dataCorrupted(
                     DecodingError.Context(
                         codingPath: inner.codingPath,
-                        debugDescription: "expected an RFC 3339 instant, got " + text
+                        debugDescription: "expected a date or an RFC 3339 instant, got " + text
                     )
                 )
             }

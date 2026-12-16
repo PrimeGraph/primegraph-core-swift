@@ -60,6 +60,18 @@ final class RuntimeTests: XCTestCase {
         XCTAssertEqual(behind.timeIntervalSince1970, base, accuracy: 0.0005)
     }
 
+    func testTheDecoderReadsACalendarDayAsItsFirstInstant() throws {
+        let decoded = try Runtime.jsonDecoder().decode(
+            [String: [Date]].self,
+            from: Data(#"{"days":["2024-03-05","2024-03-05T00:00:00Z"]}"#.utf8)
+        )
+        let midnight = try reference("2024-03-05T00:00:00Z")
+        XCTAssertEqual(decoded["days"], [midnight, midnight])
+        XCTAssertThrowsError(
+            try Runtime.jsonDecoder().decode([Date].self, from: Data(#"["2024-13-45"]"#.utf8))
+        )
+    }
+
     func testParseInstantRejectsWhatIsNoInstant() {
         XCTAssertNil(Runtime.parseInstant(""))
         XCTAssertNil(Runtime.parseInstant("not a time"))

@@ -141,7 +141,10 @@ public struct AnyCodable: Codable, Hashable, Sendable {
 
 private struct AnyCodableEncodableBox: Encodable {
     let value: Encodable
+    // Through the container: the encoder's date strategy and the base64 of `Data`
+    // apply there, and `value.encode(to:)` passes both by.
     func encode(to encoder: Encoder) throws {
-        try value.encode(to: encoder)
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
     }
 }
