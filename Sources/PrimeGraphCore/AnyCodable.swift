@@ -62,6 +62,10 @@ public struct AnyCodable: Codable, Hashable, Sendable {
         if let object = value as? [String: Any] {
             return .object(object.mapValues { AnyCodable($0) })
         }
+        // Foundation writes a UUID in upper case; the wire form is lower case.
+        if let id = value as? UUID {
+            return .string(id.uuidString.lowercased())
+        }
         return encodedValue(value)
     }
 

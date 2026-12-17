@@ -186,6 +186,16 @@ final class AnyCodableTests: XCTestCase {
         XCTAssertEqual(AnyCodable(["at": epoch] as [String: Any] as Any?).value, .object(["at": text]))
     }
 
+    func testAnyInitializerRendersAUuidInLowercase() throws {
+        let text = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+        let id = try XCTUnwrap(UUID(uuidString: text))
+        XCTAssertEqual(AnyCodable(id as Any?).value, .string(text))
+        XCTAssertEqual(
+            AnyCodable(["id": id, "ids": [id]] as [String: Any] as Any?).value,
+            .object(["id": AnyCodable(.string(text)), "ids": AnyCodable(.array([AnyCodable(.string(text))]))])
+        )
+    }
+
     func testAnyInitializerRendersBytesAsBase64() {
         XCTAssertEqual(AnyCodable(Data("hi".utf8) as Any?).value, .string("aGk="))
     }
